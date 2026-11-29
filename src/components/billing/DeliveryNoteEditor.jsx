@@ -59,8 +59,8 @@ const dayValue = (d) =>
  */
 const DeliveryNoteEditor = ({ note, onSaved, onCancel }) => {
   const [rows, setRows] = useState(() =>
-    // שורות הפיקדון אינן נערכות: השרת מחשב אותן מחדש בשמירה לפי המשקאות
-    // שבתעודה (sweet-backend/lib/billing/deposits.js)
+    // שורות הפיקדון נערכות ברשימה נפרדת למטה: השרת מחשב אותן לפי המשקאות,
+    // אלא אם נקבעה להן כמות ביד (sweet-backend/lib/billing/deposits.js)
     (note.items || []).filter((i) => !i.isDeposit).map((i) => ({
       sku: String(i.sku || ""),
       name: i.name,
@@ -77,7 +77,41 @@ const DeliveryNoteEditor = ({ note, onSaved, onCancel }) => {
       fromNote: true,
     }))
   );
-  const depositLines = (note.items || []).filter((i) => i.isDeposit);
+  // שורה אחת לכל מוצר פיקדון. manual = הכמות נקבעה ביד וגוברת על החישוב;
+  // פיקדון שנקבע ל-0 אינו בשורות התעודה ומגיע רק מ-depositOverrides.
+  const [deposits, setDeposits] = useState(() => {
+    const byProduct = new Map();
+    for (const i of note.items || []) {
+      if (!i.isDeposit || !i.productId) continue;
+      const id = String(i.productId);
+      const d = byProduct.get(id) || {
+        id,
+        sku: String(i.sku || ""),
+        name: i.name,
+        quantity: 0,
+        unitPrice: Number(i.unitPrice) || 0,
+      };
+      d.quantity += Number(i.quantity) || 0;
+      byProduct.set(id, d);
+    }
+    for (const o of note.depositOverrides || []) {
+      const id = String(o.product);
+      const d = byProduct.get(id) || { id, sku: String(o.sku || ""), name: o.name || "פיקדון" };
+      byProduct.set(id, { ...d, quantity: Number(o.quantity) || 0, manual: true });
+    }
+    return [...byProduct.values()].map((d) => ({
+      ...d,
+      manual: Boolean(d.manual),
+      quantity: String(Number(Number(d.quantity).toFixed(3))),
+    })).map((d) => ({ ...d, autoQuantity: d.manual ? null : d.quantity }));
+  });
+
+  const updateDeposit = (id, patch) =>
+    setDeposits((prev) => prev.map((d) => (d.id === id ? { ...d, ...patch } : d)));
+
+  const badDeposits = deposits.filter(
+    (d) => d.manual && (String(d.quantity).trim() === "" || !(Number(d.quantity) >= 0))
+  );
   const [issuedAt, setIssuedAt] = useState(dayValue(note.issuedAt));
   const [manualReference, setManualReference] = useState(note.manualReference || "");
   const [notes, setNotes] = useState(note.notes || "");
@@ -135,7 +169,8 @@ const DeliveryNoteEditor = ({ note, onSaved, onCancel }) => {
   // מוצג מתחת לשדה המחיר כמו בטופס התעודה הרגיל, נחוץ כדי לומר בשורה שהמחיר
   // ישתנה במחירון הקבוצתי, וכדי לא לשלוח מחיר שזהה למה שכבר במחירון.
   // ההכרעה לאיזה מחירון המחיר נכתב היא של השרת.
-  const { expectedFor } = useExpectedPrices(customerId, rows);
+  const pricedRows = useMemo(() => [...rows, ...deposits], [rows, deposits]);
+  const { expectedFor } = useExpectedPrices(customerId, pricedRows);
 
   const inGroupPriceList = (r) => expectedFor(r.sku)?.source === "groupPriceList";
 
@@ -220,7 +255,13 @@ const DeliveryNoteEditor = ({ note, onSaved, onCancel }) => {
     (sum, r) => sum + (Number(r.unitPrice) || 0) * (Number(r.quantity) || 0),
     0
   );
-  const preview = itemsTotal + (Number(shippingCost) || 0) - (Number(discount) || 0);
+  // פיקדון שהוסר אינו בשורות התעודה ואין לו מחיר משם — מתומחר מהמחירון
+  const depositsTotal = deposits.reduce(
+    (sum, d) =>
+      sum + (d.unitPrice ?? (Number(expectedFor(d.sku)?.unitPrice) || 0)) * (Number(d.quantity) || 0),
+    0
+  );
+  const preview = itemsTotal + depositsTotal + (Number(shippingCost) || 0) - (Number(discount) || 0);
 
   const changeCustomer = (id) => {
     // ניקוי הבורר אינו "בלי לקוח" — לתעודה תמיד יש לקוח, וחוזרים למקורי
@@ -235,6 +276,17 @@ const DeliveryNoteEditor = ({ note, onSaved, onCancel }) => {
         `יש ${brokenRows.length} שורות מהתעודה בלי מוצר או בלי כמות — הן יימחקו מהתעודה. ` +
           `יש להשלים אותן או להסיר אותן במפורש.`
       );
+    }
+    // מוצר פיקדון שנוסף גם כשורה רגילה: הכמות שברשימת הפיקדון גוברת, והשורה
+    // הייתה נעלמת בשמירה
+    const typedDeposit = deposits.find((d) => d.sku && validRows.some((r) => r.sku.trim() === d.sku));
+    if (typedDeposit) {
+      return notifyError(
+        `"${typedDeposit.name}" כבר ברשימת הפיקדון — יש לשנות שם את הכמות ולהסיר את השורה`
+      );
+    }
+    if (badDeposits.length) {
+      return notifyError("יש להזין כמות פיקדון — 0 אם אין לחייב פיקדון");
     }
 
     setSaving(true);
@@ -253,6 +305,14 @@ const DeliveryNoteEditor = ({ note, onSaved, onCancel }) => {
         shippingCost: Number(shippingCost) || 0,
         discount: Number(discount) || 0,
         ...(customerChanged ? { customerId } : {}),
+        // רק כשיש פיקדון בתעודה; רשימה ריקה = הכול לפי החישוב
+        ...(deposits.length
+          ? {
+              depositOverrides: deposits
+                .filter((d) => d.manual)
+                .map((d) => ({ product: d.id, quantity: Number(d.quantity) })),
+            }
+          : {}),
       });
       notifySuccess(res.message);
       // אחרי השמירה ולא לפניה: מחיר שנכנס למחירון כשהתעודה לא עודכנה היה
@@ -361,13 +421,6 @@ const DeliveryNoteEditor = ({ note, onSaved, onCancel }) => {
           </span>
         </p>
 
-        {depositLines.length > 0 && (
-          <p className="text-xs text-gray-600 dark:text-gray-400 mb-3">
-            פיקדון ({depositLines.map((i) => `${i.name} × ${i.quantity}`).join(", ")}) אינו
-            ברשימה: הוא מחושב מחדש בשמירה לפי המשקאות שבתעודה.
-          </p>
-        )}
-
         <div className="mb-4 max-w-sm">
           <BarcodeInput onPick={addByBarcode} hint="הוספת שורה לפי ברקוד ואז Enter" />
         </div>
@@ -462,6 +515,52 @@ const DeliveryNoteEditor = ({ note, onSaved, onCancel }) => {
         <Button size="small" layout="outline" onClick={addRow} className="mt-2">
           <FiPlus className="ml-1" /> שורה
         </Button>
+        {deposits.length > 0 && (
+          <div className="mt-4">
+            <p className="text-sm font-medium mb-2">פיקדון</p>
+            {deposits.map((d) => (
+              <div key={d.id} className="flex flex-wrap gap-2 mb-2 items-center">
+                <span className="flex-1 min-w-[220px] text-sm text-gray-700 dark:text-gray-300">
+                  {d.name}
+                </span>
+                <div className="w-28">
+                  <Input
+                    type="number"
+                    min="0"
+                    step="1"
+                    aria-label={`כמות ${d.name}`}
+                    value={d.quantity}
+                    onChange={(e) => updateDeposit(d.id, { quantity: e.target.value, manual: true })}
+                  />
+                </div>
+                {d.manual ? (
+                  <button
+                    type="button"
+                    className="text-xs text-blue-700 dark:text-blue-400 underline"
+                    onClick={() =>
+                      updateDeposit(d.id, { manual: false, quantity: d.autoQuantity ?? d.quantity })
+                    }
+                  >
+                    נקבע ידנית — חזרה לחישוב אוטומטי
+                  </button>
+                ) : (
+                  <span className="text-xs text-gray-600 dark:text-gray-400">
+                    מחושב בשמירה לפי המשקאות
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => updateDeposit(d.id, { quantity: "0", manual: true })}
+                  className="p-2 text-red-500"
+                  title="בלי פיקדון"
+                  aria-label={`הסרת ${d.name}`}
+                >
+                  <FiTrash2 />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         <p className="text-xs text-gray-500 mt-2">
           מחיר ששונה כאן נשמר גם במחירון ויתפוס בתעודה הבאה — במחירון
           הקבוצתי אם המוצר מתומחר ממנו (לכל לקוחות הקבוצה), אחרת במחירון
@@ -481,6 +580,7 @@ const DeliveryNoteEditor = ({ note, onSaved, onCancel }) => {
             </p>
             <p className="text-xs text-gray-500">
               שורות {shekel(itemsTotal)} ₪
+              {depositsTotal > 0 && ` · פיקדון ${shekel(depositsTotal)} ₪`}
               {Number(shippingCost) > 0 && ` · משלוח ${shekel(shippingCost)} ₪`}
               {Number(discount) > 0 && ` · הנחה ${shekel(discount)} ₪`}
               {Number(note.discountPercent) > 0 &&

@@ -303,3 +303,81 @@ describe("DeliveryNoteEditor — רמז המחיר בשורה שלא שונתה"
     expect(container.textContent).toContain("במחירון: 10.00 ₪ · יתעדכן");
   });
 });
+
+describe("DeliveryNoteEditor — כמות פיקדון", () => {
+  const withDeposit = (extra = {}) => ({
+    ...note,
+    items: [
+      ...note.items,
+      { productId: "dc", sku: "900", name: "פיקדון פחיות", quantity: 24, unitPrice: 0.25, isDeposit: true },
+    ],
+    ...extra,
+  });
+  const renderNote = async (n) => {
+    await act(async () => {
+      root.render(React.createElement(DeliveryNoteEditor, { note: n, onSaved: () => {} }));
+    });
+  };
+  const depositInput = () => container.querySelector('input[aria-label="כמות פיקדון פחיות"]');
+  const saveButton = () =>
+    [...container.querySelectorAll("button")].find((b) => b.textContent.includes("שמירה והדפסה"));
+  const sent = () => BillingServices.updateDeliveryNote.mock.calls.at(-1)[1];
+
+  it("shows the deposit and sends no override when it was not touched", async () => {
+    await renderNote(withDeposit());
+    expect(depositInput().value).toBe("24");
+    await click(saveButton());
+    expect(sent().depositOverrides).toEqual([]);
+    expect(sent().items.map((i) => i.sku)).toEqual(["111", "222"]);
+  });
+
+  it("sends the typed quantity", async () => {
+    await renderNote(withDeposit());
+    await type(depositInput(), "12");
+    await click(saveButton());
+    expect(sent().depositOverrides).toEqual([{ product: "dc", quantity: 12 }]);
+  });
+
+  it("removes the deposit, and a removed one stays editable next time", async () => {
+    await renderNote(withDeposit());
+    await click(container.querySelector('button[aria-label="הסרת פיקדון פחיות"]'));
+    await click(saveButton());
+    expect(sent().depositOverrides).toEqual([{ product: "dc", quantity: 0 }]);
+  });
+
+  it("keeps an existing override and can return to automatic", async () => {
+    await renderNote({ ...note, depositOverrides: [{ product: "dc", name: "פיקדון פחיות", quantity: 0 }] });
+    expect(depositInput().value).toBe("0");
+    await click(saveButton());
+    expect(sent().depositOverrides).toEqual([{ product: "dc", quantity: 0 }]);
+    await click([...container.querySelectorAll("button")].find((b) => b.textContent.includes("חישוב אוטומטי")));
+    await click(saveButton());
+    expect(sent().depositOverrides).toEqual([]);
+  });
+
+  it("refuses an empty quantity", async () => {
+    await renderNote(withDeposit());
+    await type(depositInput(), "");
+    const before = BillingServices.updateDeliveryNote.mock.calls.length;
+    await click(saveButton());
+    expect(BillingServices.updateDeliveryNote.mock.calls.length).toBe(before);
+  });
+
+  it("restores the calculated quantity when returning to automatic", async () => {
+    await renderNote(withDeposit());
+    await type(depositInput(), "5");
+    await click([...container.querySelectorAll("button")].find((b) => b.textContent.includes("חישוב אוטומטי")));
+    expect(depositInput().value).toBe("24");
+  });
+
+  it("blocks a deposit that was also added as a regular row", async () => {
+    await renderNote({
+      ...withDeposit(),
+      items: [...withDeposit().items, { sku: "900", name: "פיקדון פחיות", quantity: 3, unitPrice: 0.25 }],
+    });
+    const before = BillingServices.updateDeliveryNote.mock.calls.length;
+    await click(saveButton());
+    expect(BillingServices.updateDeliveryNote.mock.calls.length).toBe(before);
+    expect(notifyError).toHaveBeenCalledWith(expect.stringContaining("רשימת הפיקדון"));
+  });
+});
