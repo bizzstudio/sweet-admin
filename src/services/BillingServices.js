@@ -180,6 +180,11 @@ const BillingServices = {
     );
   },
 
+  // שליחת אותו נספח ללקוח במייל, כ-PDF
+  emailInvoiceNotes: async (docNum, to) => {
+    return requests.post(`/billing/invoices/${encodeURIComponent(docNum)}/notes/email`, { to });
+  },
+
   // תיקון חשבונית והפקתה מחדש. פעולה אחת שמפיקה שני מסמכי מס: זיכוי על
   // החשבונית הישנה וחשבונית חדשה על התעודות המתוקנות.
   //

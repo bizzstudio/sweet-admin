@@ -26,13 +26,13 @@ import { useParams, useLocation, Link } from "react-router-dom";
 import ReactToPrint from "react-to-print";
 import * as XLSX from "xlsx";
 import { Button, Card, CardBody } from "@windmill/react-ui";
-import { FiDownload, FiPrinter } from "react-icons/fi";
+import { FiDownload, FiMail, FiPrinter } from "react-icons/fi";
 
 import PageTitle from "@/components/Typography/PageTitle";
 import Loading from "@/components/preloader/Loading";
 import BillingServices from "@/services/BillingServices";
 import useUtilsFunction from "@/hooks/useUtilsFunction";
-import { notifyError } from "@/utils/toast";
+import { notifyError, notifySuccess } from "@/utils/toast";
 
 const shekel = (n) =>
   Number(n || 0).toLocaleString("he-IL", {
@@ -134,13 +134,19 @@ const InvoiceNotesSummary = () => {
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [emailTo, setEmailTo] = useState("");
+  const [sending, setSending] = useState(false);
 
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
         const res = await BillingServices.getInvoiceNotes(docNum);
-        if (alive) setData(res);
+        if (alive) {
+          setData(res);
+          // ברירת המחדל: הכתובת שאליה נשלחה החשבונית עצמה
+          setEmailTo(res.notesEmailedTo || res.emailedTo || "");
+        }
       } catch (err) {
         if (alive) notifyError(err?.response?.data?.message || err.message);
       } finally {
@@ -151,6 +157,25 @@ const InvoiceNotesSummary = () => {
       alive = false;
     };
   }, [docNum]);
+
+  const sendByEmail = async (e) => {
+    e.preventDefault();
+    if (sending) return;
+    setSending(true);
+    try {
+      const res = await BillingServices.emailInvoiceNotes(docNum, emailTo.trim());
+      setData((d) => ({
+        ...d,
+        notesEmailedTo: res.notesEmailedTo,
+        notesEmailedAt: res.notesEmailedAt,
+      }));
+      notifySuccess(res.message);
+    } catch (err) {
+      notifyError(err?.response?.data?.message || err.message);
+    } finally {
+      setSending(false);
+    }
+  };
 
   if (loading) return <Loading loading={loading} />;
   if (!data) return <PageTitle>לא נמצאו תעודות לחשבונית {docNum}</PageTitle>;
@@ -208,6 +233,31 @@ const InvoiceNotesSummary = () => {
           />
         </div>
       </div>
+
+      {data.active !== false && (
+        <form onSubmit={sendByEmail} className="flex flex-wrap items-center gap-3 mb-4">
+          <label htmlFor="notes-email" className="text-sm text-gray-700 dark:text-gray-300">
+            שליחת הפירוט ללקוח במייל (PDF):
+          </label>
+          <input
+            id="notes-email"
+            type="email"
+            dir="ltr"
+            required
+            value={emailTo}
+            onChange={(e) => setEmailTo(e.target.value)}
+            className="border border-gray-300 dark:border-gray-600 rounded-md px-3 py-2 text-sm w-64 bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-200"
+          />
+          <Button type="submit" disabled={sending || !emailTo.trim()}>
+            <FiMail className="ml-2" /> {sending ? "שולח…" : "שליחה"}
+          </Button>
+          <span className="text-sm text-gray-600 dark:text-gray-400">
+            {data.notesEmailedAt
+              ? `נשלח אל ${data.notesEmailedTo} ב-${dayAndTime(data.notesEmailedAt)}`
+              : "הפירוט עוד לא נשלח מהמערכת"}
+          </span>
+        </form>
+      )}
 
       <Card className="min-w-0 shadow-xs overflow-hidden bg-white dark:bg-gray-800 mb-8">
         <CardBody>

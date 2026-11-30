@@ -12,7 +12,7 @@ import { MemoryRouter, Route, Switch } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/services/BillingServices", () => ({
-  default: { getInvoiceNotes: vi.fn() },
+  default: { getInvoiceNotes: vi.fn(), emailInvoiceNotes: vi.fn() },
 }));
 
 vi.mock("@/utils/toast", () => ({
@@ -35,6 +35,7 @@ vi.mock("xlsx", async (importOriginal) => {
 import * as XLSX from "xlsx";
 import BillingServices from "@/services/BillingServices";
 import InvoiceNotesSummary from "@/pages/InvoiceNotesSummary";
+import { notifyError } from "@/utils/toast";
 
 const DATA = {
   docNum: "5001",
@@ -127,5 +128,47 @@ describe("InvoiceNotesSummary", () => {
       window.URL.createObjectURL = originalCreate;
       window.URL.revokeObjectURL = originalRevoke;
     }
+  });
+
+  const submit = async () => {
+    await act(async () => {
+      container
+        .querySelector("form")
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+  };
+
+  it("שולח את הפירוט לכתובת של החשבונית ומציג שנשלח", async () => {
+    BillingServices.getInvoiceNotes.mockResolvedValue({ ...DATA, active: true, emailedTo: "a@b.co" });
+    BillingServices.emailInvoiceNotes.mockResolvedValue({
+      message: "ok",
+      notesEmailedTo: "a@b.co",
+      notesEmailedAt: "2026-11-30T08:00:00Z",
+    });
+    await render();
+    expect(container.querySelector("#notes-email").value).toBe("a@b.co");
+    expect(container.textContent).toContain("עוד לא נשלח");
+    await submit();
+    expect(BillingServices.emailInvoiceNotes).toHaveBeenCalledWith("5001", "a@b.co");
+    expect(container.textContent).toContain("נשלח אל a@b.co");
+  });
+
+  it("כשלון מוצג ולא מסומן כנשלח", async () => {
+    BillingServices.getInvoiceNotes.mockResolvedValue({ ...DATA, active: true, emailedTo: "a@b.co" });
+    BillingServices.emailInvoiceNotes.mockRejectedValue(new Error("SMTP"));
+    await render();
+    await submit();
+    expect(notifyError).toHaveBeenCalledWith("SMTP");
+    expect(container.textContent).toContain("עוד לא נשלח");
+    expect(container.querySelector("form button").disabled).toBe(false);
+  });
+
+  it("חשבונית שזוכתה — בלי טופס שליחה", async () => {
+    BillingServices.getInvoiceNotes.mockResolvedValue({ ...DATA, active: false });
+    await render();
+    expect(container.querySelector("form")).toBeNull();
   });
 });
