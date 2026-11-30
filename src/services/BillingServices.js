@@ -141,7 +141,7 @@ const BillingServices = {
   //
   // emailDocument אינו נשלח כברירת מחדל: השרת שולח כל חשבונית ללקוח במייל,
   // ושליחת false מכאן הייתה מבטלת את זה בשקט. הוא עובר רק כשמישהו בחר במפורש.
-  closeMonth: async ({ month, customer, notes, creditNotes, emailDocument, remarks }) => {
+  closeMonth: async ({ month, customer, notes, creditNotes, emailDocument, remarks, singleInvoice }) => {
     return requests.post("/billing/month/close", {
       confirm: true,
       month,
@@ -151,6 +151,8 @@ const BillingServices = {
       creditNotes,
       // הערה שמודפסת על החשבונית; נשלחת רק כשהוקלדה
       remarks: remarks?.trim() || undefined,
+      // כל התעודות שנבחרו בחשבונית אחת, גם כשהלקוח מוגדר עם פיצול
+      singleInvoice: singleInvoice || undefined,
       ...(typeof emailDocument === "boolean" ? { emailDocument } : {}),
     });
   },

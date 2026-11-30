@@ -79,6 +79,8 @@ const MonthlyBilling = () => {
   const [emailDocument, setEmailDocument] = useState(true);
   // הערה שתודפס על החשבונית ("כיבוד אוכל חד פעמי") — ללקוח בודד בלבד
   const [remarks, setRemarks] = useState("");
+  // "הכול בחשבונית אחת": ההפקה הזו בלי הפיצול שמוגדר ללקוח
+  const [singleInvoice, setSingleInvoice] = useState(false);
   const [result, setResult] = useState(null);
   const [confirmed, setConfirmed] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -140,8 +142,9 @@ const MonthlyBilling = () => {
     setSelectedCredits([]);
     setResult(null);
     setConfirmed(false);
-    // הערה שהוקלדה ללקוח אחד לא עוברת ללקוח אחר
+    // הערה שהוקלדה ללקוח אחד לא עוברת ללקוח אחר, וגם לא ביטול הפיצול
     setRemarks("");
+    setSingleInvoice(false);
   };
 
   // הלקוחות שיש להם תעודות פתוחות בחודש הנבחר. נטענים עם המסך ובכל
@@ -201,6 +204,12 @@ const MonthlyBilling = () => {
   // תעודות בודדות מתוך עשרות לקוחות אינו פעולה שמישהו מתכוון אליה.
   const customerResult = singleCustomer ? preview?.results?.[0] : null;
   const notes = customerResult?.notes || [];
+  const isSplit = Boolean(
+    customerResult?.splitByCategory ||
+      customerResult?.separateDisposables ||
+      customerResult?.separateFruit ||
+      customerResult?.separateMilk
+  );
   const credits = customerResult?.creditNotes || [];
 
   const toggleCredit = (id) => {
@@ -261,18 +270,23 @@ const MonthlyBilling = () => {
     // invoiceCategory מגיע מהשרת ומחושב שם (dominantCategory): הקיבוץ הוא
     // ברמת התעודה ולא ברמת השורה, וספירת איחוד ה-categories הייתה מבטיחה
     // יותר חשבוניות ממה שיופקו.
-    const invoices =
-      customerResult?.splitByCategory ||
-      customerResult?.separateDisposables ||
-      customerResult?.separateFruit ||
-      customerResult?.separateMilk
-        ? new Set(selectedNotes.map((n) => n.invoiceCategory || "כללי")).size
-        : selectedNotes.length
-          ? 1
-          : 0;
+    const splitCount = isSplit
+      ? new Set(selectedNotes.map((n) => n.invoiceCategory || "כללי")).size
+      : selectedNotes.length
+        ? 1
+        : 0;
 
-    return { customers: selectedNotes.length ? 1 : 0, invoices, netTotal };
-  }, [preview, singleCustomer, selectedNotes, chosenCredits, customerResult]);
+    return {
+      customers: selectedNotes.length ? 1 : 0,
+      invoices: singleInvoice ? Math.min(splitCount, 1) : splitCount,
+      // כמה היו יוצאות בלי "הכול בחשבונית אחת" — לפי זה מציגים את התיבה
+      splitCount,
+      netTotal,
+    };
+  }, [preview, singleCustomer, selectedNotes, chosenCredits, isSplit, singleInvoice]);
+
+  // הסימון פועל רק כשיש מה לאחד; אחרי שינוי הבחירה הוא יכול להישאר דלוק
+  const mergeAll = singleCustomer && singleInvoice && summary?.splitCount > 1;
 
   const doClose = async () => {
     // הגנה אחרונה. הכפתור אינו מוצג במצב הזה, אבל רשימה ריקה שתגיע לשרת
@@ -310,6 +324,7 @@ const MonthlyBilling = () => {
         creditNotes: singleCustomer ? chosenCredits.map((c) => c.id) : undefined,
         emailDocument,
         remarks: singleCustomer ? remarks : undefined,
+        singleInvoice: mergeAll,
       });
       // נשמר עם התוצאה: בלעדיו חשבונית שבחרו לא לשלוח הייתה מסומנת
       // "אין מייל תקין", כאילו נכשלה השליחה
@@ -319,6 +334,7 @@ const MonthlyBilling = () => {
       setSelectedCredits([]);
       setConfirmed(false);
       setRemarks("");
+      setSingleInvoice(false);
       notifySuccess(res.message);
       // תעודות שחויבו ירדו מהרשימה — הבורר חייב לשקף זאת
       loadOpenCustomers(month).then(setOpenCustomers);
@@ -493,6 +509,7 @@ const MonthlyBilling = () => {
                     <TableHeaderCell>תאריך</TableHeaderCell>
                     <TableHeaderCell>חודש חיוב</TableHeaderCell>
                     <TableHeaderCell>הערה</TableHeaderCell>
+                    {isSplit && <TableHeaderCell>שייכת לחשבונית</TableHeaderCell>}
                     <TableHeaderCell className="text-left">סכום לפני מע"מ</TableHeaderCell>
                   </tr>
                 </TableHeader>
@@ -517,6 +534,16 @@ const MonthlyBilling = () => {
                       <TableCell className="whitespace-normal" title={`${n.itemCount} שורות`}>
                         {n.note || "—"}
                       </TableCell>
+                      {isSplit && (
+                        <TableCell className="whitespace-normal">
+                          {n.invoiceCategory || "כללי"}
+                          {n.categories?.length > 1 && (
+                            <span className="block text-xs text-gray-500">
+                              בתעודה: {n.categories.join(", ")}
+                            </span>
+                          )}
+                        </TableCell>
+                      )}
                       <TableCell className="text-left">
                         {shekel(n.netTotal + (n.shippingCost || 0) - (n.discount || 0))} ₪
                         {/* הפירוט מוצג רק כשיש מה לפרט. בלעדיו הסכום כאן
@@ -553,12 +580,13 @@ const MonthlyBilling = () => {
                       <TableCell>—</TableCell>
                       <TableCell className="whitespace-normal">
                         {c.note || c.reason}
-                        {c.blocked && (
+                        {c.blocked && !mergeAll && (
                           <span className="block text-xs text-amber-700 dark:text-amber-400">
                             לא תיכנס לחשבונית: {c.blocked}. תישאר פתוחה לחודש הבא.
                           </span>
                         )}
                       </TableCell>
+                      {isSplit && <TableCell>{c.invoiceCategory || "כללי"}</TableCell>}
                       <TableCell className="text-left text-red-600 dark:text-red-400" dir="ltr">
                         -{shekel(c.total)} ₪
                       </TableCell>
@@ -669,6 +697,28 @@ const MonthlyBilling = () => {
                     הפקה חלקית: {notes.length - selectedNotes.length} תעודות לא נבחרו
                     ויישארו פתוחות. הן ייכנסו לחשבונית בסגירת החודש.
                   </p>
+                )}
+
+                {singleCustomer && summary.splitCount > 1 && (
+                  <label className="mt-4 flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={singleInvoice}
+                      onChange={(e) => {
+                        setSingleInvoice(e.target.checked);
+                        setConfirmed(false);
+                      }}
+                      className="w-4 h-4 mt-1"
+                    />
+                    <span className="text-sm">
+                      הכול בחשבונית אחת
+                      <span className="block text-xs text-gray-500">
+                        החשבוניות של הלקוח מפוצלות, והתעודות שנבחרו שייכות ל-
+                        {summary.splitCount} חשבוניות (ראו בטבלה). הסימון מאחד אותן
+                        בהפקה הזו בלבד, בלי לשנות את הגדרות הלקוח.
+                      </span>
+                    </span>
+                  </label>
                 )}
 
                 {singleCustomer && (
