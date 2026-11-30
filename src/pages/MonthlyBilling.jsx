@@ -52,6 +52,9 @@ const billingMonths = () => {
   return out;
 };
 
+// "2026-12" ← "12/2026"
+const monthLabel = (m) => String(m || "").split("-").reverse().join("/");
+
 const shekel = (n) =>
   Number(n || 0).toLocaleString("he-IL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -88,6 +91,9 @@ const MonthlyBilling = () => {
   // כשהשרת מחובר לחשבון דמו הסגירה חסומה בצד השרת. בלי הבדיקה הזאת
   // הכפתור נראה זמין והלחיצה מחזירה שגיאה שנראית כמו תקלה
   const [demoMode, setDemoMode] = useState(false);
+  // לאיזה חודש נרשמות תעודות חדשות. null — לא נטען, והכרטיס אינו מוצג
+  const [notesMonth, setNotesMonth] = useState(null);
+  const [switchingMonth, setSwitchingMonth] = useState(false);
 
   const { mode } = useContext(WindmillContext);
   const selectStyles = useMemo(() => pickerStyles(mode), [mode]);
@@ -135,6 +141,35 @@ const MonthlyBilling = () => {
       .then(apply)
       .catch((err) => apply(err?.response?.data));
   }, []);
+
+  useEffect(() => {
+    BillingServices.getNotesMonth()
+      .then(setNotesMonth)
+      .catch(() => setNotesMonth(null));
+  }, []);
+
+  const switchNotesMonth = async (start) => {
+    const target = start ? notesMonth.nextMonth : notesMonth.currentMonth;
+    if (
+      !window.confirm(
+        `מעכשיו כל תעודה חדשה תירשם בחודש ${monthLabel(target)}. ` +
+          "תעודות שכבר קיימות לא ישתנו. להמשיך?"
+      )
+    ) {
+      return;
+    }
+    setSwitchingMonth(true);
+    try {
+      setNotesMonth(await BillingServices.setNotesMonth(start, notesMonth.nextMonth));
+      // התצוגה המקדימה נושאת את ההרשאה לסגירה גורפת, והיא השתנתה
+      resetPreview();
+      notifySuccess(`תעודות חדשות נרשמות בחודש ${monthLabel(target)}`);
+    } catch (err) {
+      notifyError(err?.response?.data?.message || err.message);
+    } finally {
+      setSwitchingMonth(false);
+    }
+  };
 
   const resetPreview = () => {
     setPreview(null);
@@ -354,6 +389,38 @@ const MonthlyBilling = () => {
         לאף לקוח. החיוב נרשם בכיס נפרד — התעודות עדיין ממתינות לחיוב האמיתי,
         והסגירה האוטומטית של סוף החודש מושבתת כל עוד המצב הזה פעיל.
       </DemoModeBanner>
+
+      {notesMonth && (
+        <Card className="min-w-0 shadow-xs overflow-hidden bg-white dark:bg-gray-800 mb-5">
+          <CardBody className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="font-semibold text-gray-800 dark:text-gray-200">
+                תעודות חדשות נרשמות בחודש {monthLabel(notesMonth.notesMonth)}
+              </p>
+              <p className="text-sm text-gray-600 dark:text-gray-400">
+                {notesMonth.started
+                  ? `תעודות חדשות מקבלות תאריך ${shortDate(notesMonth.defaultDate)}, חוץ מלקוחות שמחויבים בכל משלוח.`
+                  : `ב-1 לחודש המעבר קורה לבד. אפשר לעבור מוקדם יותר, עד ${notesMonth.maxDaysAhead} ימים לפני.`}
+              </p>
+            </div>
+            {notesMonth.started ? (
+              <Button
+                layout="outline"
+                disabled={switchingMonth}
+                onClick={() => switchNotesMonth(false)}
+              >
+                חזרה לחודש {monthLabel(notesMonth.currentMonth)}
+              </Button>
+            ) : (
+              notesMonth.canStart && (
+                <Button disabled={switchingMonth} onClick={() => switchNotesMonth(true)}>
+                  להתחיל את חודש {monthLabel(notesMonth.nextMonth)}
+                </Button>
+              )
+            )}
+          </CardBody>
+        </Card>
+      )}
 
       <Card className="min-w-0 shadow-xs overflow-hidden bg-white dark:bg-gray-800 mb-5">
         <CardBody>

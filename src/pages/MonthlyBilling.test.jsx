@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/services/BillingServices", () => ({
   default: {
+    getNotesMonth: async () => ({ started: false }),
     getIcountMode: vi.fn(() => Promise.resolve({ demo: false })),
     getOpenCustomers: vi.fn(),
     previewMonth: vi.fn(() => Promise.resolve({ results: [], failures: [] })),
@@ -193,5 +194,37 @@ describe("MonthlyBilling — בורר לקוח", () => {
     expect(BillingServices.closeMonth).toHaveBeenCalledWith(
       expect.objectContaining({ notes: ["n1"], creditNotes: ["k1"] })
     );
+  });
+
+  it("מעבר מוקדם לחודש הבא: הכפתור שולח start=true והמסך מתעדכן", async () => {
+    const base = { currentMonth: "2026-11", nextMonth: "2026-12", maxDaysAhead: 7, canStart: true };
+    const get = vi
+      .spyOn(BillingServices, "getNotesMonth")
+      .mockResolvedValue({ ...base, notesMonth: "2026-11", started: false });
+    BillingServices.setNotesMonth = vi.fn(() =>
+      Promise.resolve({ ...base, notesMonth: "2026-12", started: true })
+    );
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    act(() => root.unmount());
+    root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <MonthlyBilling />
+        </MemoryRouter>
+      );
+    });
+    await flush();
+
+    const button = [...container.querySelectorAll("button")].find((b) =>
+      b.textContent.includes("להתחיל את חודש 12/2026")
+    );
+    await act(async () => button.click());
+    await flush();
+
+    expect(BillingServices.setNotesMonth).toHaveBeenCalledWith(true, "2026-12");
+    expect(container.textContent).toContain("תעודות חדשות נרשמות בחודש 12/2026");
+    expect(container.textContent).toContain("חזרה לחודש 11/2026");
+    get.mockRestore();
   });
 });

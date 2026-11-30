@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/services/BillingServices", () => ({
   default: {
+    getNotesMonth: async () => ({ started: false }),
     getDeliveryNotes: vi.fn(),
     getIcountMode: vi.fn(() => Promise.resolve({ mode: "live" })),
   },

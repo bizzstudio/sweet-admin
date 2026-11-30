@@ -121,6 +121,22 @@ const ManualDeliveryNoteForm = ({
   const [rows, setRows] = useState(draft?.rows?.length ? draft.rows : [emptyRow()]);
   const [manualReference, setManualReference] = useState(draft?.manualReference || "");
   const [issuedAt, setIssuedAt] = useState(draft?.issuedAt || todayInIsrael());
+  // מעבר מוקדם לחודש הבא (מסך סגירת החודש): תעודה חדשה נפתחת על ה-1 בו.
+  // חשבונית יוצאת מיד ולכן נשארת על היום; טיוטה שומרת את התאריך שלה
+  const dateTouched = useRef(Boolean(draft?.issuedAt));
+  useEffect(() => {
+    if (asInvoice || dateTouched.current) return undefined;
+    let cancelled = false;
+    BillingServices.getNotesMonth()
+      .then((s) => {
+        if (!cancelled && !dateTouched.current && s?.started) setIssuedAt(s.defaultDate);
+      })
+      // שרת בלי הנתיב או תקלת רשת — נשאר התאריך של היום, שמוצג בטופס
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [asInvoice]);
   const [notes, setNotes] = useState(draft?.notes || "");
   const [shippingCost, setShippingCost] = useState(draft?.shippingCost ?? 0);
   const [discount, setDiscount] = useState(draft?.discount ?? 0);
@@ -687,7 +703,10 @@ const ManualDeliveryNoteForm = ({
               className="mt-1"
               type="date"
               value={issuedAt}
-              onChange={(e) => setIssuedAt(e.target.value)}
+              onChange={(e) => {
+                dateTouched.current = true;
+                setIssuedAt(e.target.value);
+              }}
             />
           </Label>
 

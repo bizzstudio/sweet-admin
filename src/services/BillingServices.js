@@ -127,6 +127,16 @@ const BillingServices = {
     return requests.get(`/billing/month/preview${q ? `?${q}` : ""}`);
   },
 
+  // לאיזה חודש נרשמות תעודות חדשות, ומעבר מוקדם לחודש הבא
+  getNotesMonth: async () => {
+    return requests.get("/billing/month/notes-month");
+  },
+
+  // nextMonth — החודש שהוצג על המסך; השרת דוחה מסך לא מעודכן
+  setNotesMonth: async (start, nextMonth) => {
+    return requests.post("/billing/month/notes-month", { start, nextMonth });
+  },
+
   // הלקוחות שיש להם תעודות פתוחות בחודש — למילוי בורר הלקוח
   getOpenCustomers: async ({ month } = {}) => {
     const q = new URLSearchParams(month ? { month } : {}).toString();

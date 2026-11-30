@@ -23,6 +23,7 @@ vi.mock("@/services/ProductServices", () => ({
 }));
 vi.mock("@/services/BillingServices", () => ({
   default: {
+    getNotesMonth: async () => ({ started: false }),
     getPendingManualItems: vi.fn(),
     priceItems: vi.fn(() => Promise.resolve({ items: [] })),
     createManualDeliveryNote: vi.fn(() => Promise.resolve({ message: "ok", note: { customer: "c1" } })),

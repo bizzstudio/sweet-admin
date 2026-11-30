@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/services/BillingServices", () => ({
   default: {
+    getNotesMonth: async () => ({ started: false }),
     getPendingManualItems: vi.fn(),
     priceItems: vi.fn(),
     createManualDeliveryNote: vi.fn(),
@@ -147,6 +148,16 @@ describe("ManualDeliveryNoteForm — שמירת מחיר במחירון", () => 
     await render();
     await type(priceInputs()[0], "12.5");
     expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+  });
+
+  it("אחרי מעבר מוקדם לחודש הבא התעודה נפתחת על ה-1 בו", async () => {
+    const get = vi
+      .spyOn(BillingServices, "getNotesMonth")
+      .mockResolvedValue({ started: true, defaultDate: "2026-12-01" });
+    await render();
+    await act(async () => {});
+    expect(container.querySelector('input[type="date"]').value).toBe("2026-12-01");
+    get.mockRestore();
   });
 
   it("מחיר שהוקלד נשמר במחירון בלי לסמן דבר, אחרי ההפקה", async () => {
