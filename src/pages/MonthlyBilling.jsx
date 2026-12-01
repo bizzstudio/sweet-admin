@@ -896,7 +896,19 @@ const MonthlyBilling = () => {
                       <TableRow key={`${r.customerId}-${idx}`}>
                         <TableCell>{idx === 0 ? r.customerName : ""}</TableCell>
                         <TableCell>{inv.category || "—"}</TableCell>
-                        <TableCell className="font-mono">{inv.docNum}</TableCell>
+                        <TableCell className="font-mono">
+                          {inv.docNum}
+                          {inv.allocationNumber && (
+                            <span className="block text-xs text-gray-500">
+                              הקצאה {inv.allocationNumber}
+                            </span>
+                          )}
+                          {inv.allocationError && (
+                            <span className="block text-xs text-red-600" title={inv.allocationError}>
+                              חסר מספר הקצאה
+                            </span>
+                          )}
+                        </TableCell>
                         <TableCell className="text-center">
                           {inv.noteCount}
                           {inv.creditNotes?.length > 0 && (

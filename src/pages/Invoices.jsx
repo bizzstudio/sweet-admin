@@ -407,6 +407,16 @@ const Invoices = () => {
             ) : (
               inv.docNum
             )}
+            {inv.allocationNumber && (
+              <span className="block text-xs font-normal text-gray-500">
+                הקצאה {inv.allocationNumber}
+              </span>
+            )}
+            {inv.allocationError && (
+              <span className="block text-xs font-normal text-red-600" title={inv.allocationError}>
+                חסר מספר הקצאה
+              </span>
+            )}
           </TableCell>
           <TableCell>
             {inv.customerName}

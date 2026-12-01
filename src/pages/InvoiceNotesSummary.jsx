@@ -272,6 +272,11 @@ const InvoiceNotesSummary = () => {
                 <p className="text-sm underline">עוסק מורשה: {vatNumber}</p>
               )}
               <p className="text-sm underline mt-1">{headline}</p>
+              {data.allocationNumber && (
+                <p className="text-sm font-bold mt-1">
+                  מספר הקצאה לחשבונית: {data.allocationNumber}
+                </p>
+              )}
             </div>
 
             {/* רוחב מלא: עמודת ההערה מקבלת את כל המקום שנשאר, וכך הערה
