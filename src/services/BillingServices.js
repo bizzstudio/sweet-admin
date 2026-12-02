@@ -48,6 +48,14 @@ const BillingServices = {
     return requests.get(`/billing/delivery-notes${q ? `?${q}` : ""}`);
   },
 
+  // כל התעודות בסינון (בלי עימוד) לייצוא לאקסל. month חובה
+  exportDeliveryNotes: async (params = {}) => {
+    const q = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== "" && v !== null)
+    ).toString();
+    return requests.get(`/billing/delivery-notes/export${q ? `?${q}` : ""}`);
+  },
+
   getDeliveryNote: async (id) => {
     return requests.get(`/billing/delivery-notes/${id}`);
   },

@@ -26,6 +26,10 @@ vi.mock("@/services/BillingServices", () => ({
   },
 }));
 
+vi.mock("@/hooks/useUtilsFunction", () => ({
+  default: () => ({ globalSetting: { company_name: "המתוקיה של בני" } }),
+}));
+
 vi.mock("@/utils/toast", () => ({
   notifyError: vi.fn(),
   notifySuccess: vi.fn(),

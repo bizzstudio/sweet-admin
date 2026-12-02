@@ -21,7 +21,7 @@ import {
   TableRow,
 } from "@windmill/react-ui";
 import { Link, useLocation } from "react-router-dom";
-import { FiCopy, FiPlus, FiPrinter, FiX } from "react-icons/fi";
+import { FiCopy, FiDownload, FiPlus, FiPrinter, FiX } from "react-icons/fi";
 import { MdOutlineReceiptLong } from "react-icons/md";
 import useQueryParam from "@/hooks/useQueryParam";
 
@@ -35,6 +35,8 @@ import PrintNoteOffer from "@/components/billing/PrintNoteOffer";
 import NotFound from "@/components/table/NotFound";
 import BillingServices from "@/services/BillingServices";
 import { notifyError, notifySuccess } from "@/utils/toast";
+import { buildDeliveryNotesWorkbook, downloadWorkbook } from "@/utils/deliveryNotesExcel";
+import useUtilsFunction from "@/hooks/useUtilsFunction";
 
 import TableHeaderCell from "@/components/table/TableHeaderCell";
 const LIMIT = 25;
@@ -174,6 +176,46 @@ const DeliveryNotes = () => {
     }
   };
 
+  // ייצוא לאקסל של כל התעודות בסינון הנוכחי (לא רק העמוד המוצג), לשליחה
+  // ללקוח. חודש חובה — בלעדיו זו כל ההיסטוריה
+  const { globalSetting } = useUtilsFunction();
+  const [exporting, setExporting] = useState(false);
+  const exportExcel = async () => {
+    if (!month) {
+      notifyError("יש לבחור חודש חיוב לפני הייצוא");
+      return;
+    }
+    setExporting(true);
+    try {
+      const res = await BillingServices.exportDeliveryNotes({
+        status,
+        month,
+        kind,
+        search,
+        customer: customerFilter,
+      });
+      if (!res.notes?.length) {
+        notifyError("אין תעודות לייצוא בסינון הזה");
+        return;
+      }
+      const { book, fileName, count } = buildDeliveryNotesWorkbook({
+        notes: res.notes,
+        vatRate: res.vatRate,
+        month,
+        company: {
+          name: globalSetting?.company_name || globalSetting?.shop_name || "",
+          vatNumber: globalSetting?.vat_number || "",
+        },
+      });
+      downloadWorkbook(book, fileName);
+      notifySuccess(`יוצאו ${count} תעודות`);
+    } catch (err) {
+      notifyError(err?.response?.data?.message || err.message);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   // שינוי סינון מחזיר לעמוד הראשון — אחרת המשתמשת נשארת בעמוד 4 של תוצאה
   // שיש בה עמוד אחד, ורואה מסך ריק
   const changeFilter = (setter) => (e) => {
@@ -259,6 +301,16 @@ const DeliveryNotes = () => {
                 onChange={changeFilter(setMonth)}
               />
             </Label>
+
+            <Button
+              layout="outline"
+              onClick={exportExcel}
+              disabled={exporting}
+              title={month ? "כל התעודות בסינון, כולל סכומים" : "יש לבחור חודש חיוב"}
+            >
+              <FiDownload className="ml-2" />
+              {exporting ? "מייצא..." : "ייצוא לאקסל"}
+            </Button>
 
             {(status || month || kind || searchInput || customerFilter) && (
               <Button
